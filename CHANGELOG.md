@@ -5,6 +5,24 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/)
 y el proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [Unreleased]
+
+### Corregido
+- **`TypeError: no implicit conversion of nil into String` en el SDK** (incidente
+  de cobros masivos, Symplifica, 22/12/2026). Ahora lanza `Epayco::Error`:
+  - `Customers/Plan/Subscriptions/Bank/Cash/Charge .get|.update|.delete|.cancel`
+    y `Customers.getCustomer` validan que el id no sea `nil`/vacío (error 103) y
+    aceptan ids numéricos (se convierten a String).
+  - `Epayco.request` valida las llaves ANTES de autenticar (error 100) y trata
+    una respuesta de login nula/no-Hash como error 105/104 en vez de
+    `TypeError`/`NoMethodError`.
+  - `encrypt` convierte `TypeError` (valor `nil`/no-String) en error 103.
+- **Concurrencia**: `@tags`, `@seted` y `@parmas` eran variables de módulo
+  compartidas entre hilos (mezcla de payloads en cobros concurrentes); ahora son
+  locales.
+- `request` ya no muta el Hash de parámetros del llamador al agregar
+  `extras_epayco` (importante al reutilizar el mismo Hash en cobros masivos).
+
 ## [2.0.0] - 2026-06-10
 
 ### Añadido

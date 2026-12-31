@@ -4,6 +4,26 @@ module Epayco
 
       private
 
+      # Un identificador requerido (uid, type, ...) debe ser no nil y no vacío.
+      # Antes, "/api/v1/customer/" + nil lanzaba TypeError ("no implicit
+      # conversion of nil into String") sin indicar qué parámetro faltaba, y
+      # sin que el SDK llegara a enviar la petición. Ahora es un Epayco::Error
+      # (103) controlable por el integrador. Devuelve el valor como String.
+      def require_id!(value)
+        if value.nil? || value.to_s.strip.empty?
+          raise Epayco::Error.new('103', Epayco.lang)
+        end
+        value.to_s
+      end
+
+      # Las URLs de varias operaciones concatenan Epayco.apiKey: validar las
+      # credenciales antes evita el mismo TypeError con llaves nil.
+      def require_credentials!
+        if !Epayco.apiKey || !Epayco.privateKey || !Epayco.lang
+          raise Epayco::Error.new('100', Epayco.lang)
+        end
+      end
+
       # Action create
       def create params={}, extra=nil
         dt=false
@@ -55,6 +75,8 @@ module Epayco
 
       # Action retrieve from id
       def get uid, params={}, extra=nil
+        require_credentials!
+        uid = require_id!(uid)
         switch = self.switch;
         cashdata=false
         dt=false
@@ -80,6 +102,8 @@ module Epayco
 
       # Action update
       def update uid, params={}, extra=nil
+        require_credentials!
+        uid = require_id!(uid)
         cashdata=false
         dt=false
         if self.url == "customers"
@@ -123,6 +147,8 @@ module Epayco
       end
 
       def getCustomer type, uid, extra=nil
+        type = require_id!(type)
+        uid = require_id!(uid)
         if self.url == "customers"
           url = "/payment/v1/customer/find?" + type + "=" + uid
           #url = '/api/v1/customer/'+ uid
@@ -137,6 +163,7 @@ module Epayco
 
       # Action retrieve all documents from user
       def list params={}, extra=nil
+        require_credentials!
         newParmas={}
         cashdata=false
         dt=false
@@ -163,6 +190,8 @@ module Epayco
 
       # Remove data from api
       def delete uid, params={}, extra=nil
+        require_credentials!
+        uid = require_id!(uid)
         cashdata=false
         dt=false
         if self.url == "plan"
@@ -174,6 +203,8 @@ module Epayco
 
       # Cance subscription
       def cancel uid, params={}, extra=nil
+        require_credentials!
+        uid = require_id!(uid)
         cashdata=false
         dt=false
         params["id"] = uid

@@ -80,14 +80,24 @@ module Epayco
   def self.request(method, url, extra=nil, params={}, headers={}, switch, cashdata, dt, apify, subs)
     method = method.to_sym
 
-    auth = authent(apiKey, privateKey, apify, lang, subs)
-    bearer_token = 'Bearer '+ (auth[:bearer_token] || auth[:token])
-
+    # Validar credenciales ANTES de autenticar: con llaves nil, authent fallaba
+    # con "no implicit conversion of nil into String" en vez del error 100.
     if !apiKey || !privateKey || !lang
       raise Error.new('100', lang)
     end
-    
+
+    auth = authent(apiKey, privateKey, apify, lang, subs)
+    # authent devuelve e.response ante un error HTTP: puede ser nil (timeout /
+    # sin conexión) o un RestClient::Response (no un Hash). Antes eso producía
+    # TypeError/NoMethodError sin contexto; ahora es un Epayco::Error claro.
+    token = auth.is_a?(Hash) ? (auth[:bearer_token] || auth[:token]) : nil
+    if token.nil? || token.to_s.empty?
+      raise Error.new(auth.nil? ? '105' : '104', lang)
+    end
+    bearer_token = 'Bearer ' + token.to_s
+
     if method == :post && params && params.is_a?(Hash) && !params.key?("extras_epayco")
+      params = params.dup # no mutar el Hash del llamador (se reutiliza en cobros masivos)
       params["extras_epayco"] = {extra5:"P45"}
     end
     payload = JSON.generate(params) if method == :post || method == :patch
@@ -97,11 +107,11 @@ module Epayco
     if apify 
       if  method == :post
         begin
-          @tags = JSON.parse(payload)
+          tags = JSON.parse(payload) # local: @tags era compartido entre hilos
           seted = {}
           file = File.read(File.dirname(__FILE__) + '/keylang_apify.json')
           data_hash = JSON.parse(file)
-          @tags.each {
+          tags.each {
             |key, value|
             if data_hash[key]
               seted[data_hash[key]] = value
@@ -201,39 +211,39 @@ module Epayco
    
     sandbox = Epayco.test ? "TRUE" : "FALSE"
     begin
-      @tags = JSON.parse(data)
-      @seted = {}
+      tags = JSON.parse(data)
+      seted = {}
     rescue JSON::ParserError => e
       raise Error.new('103', Epayco.lang)  # Error en formato de datos
     end
     if cashdata
-      @tags.each {
+      tags.each {
         |key, value|
-        @seted[lang_key(key)] = value
+        seted[lang_key(key)] = value
       }
-      @seted["ip"] = local_ip
-      @seted["enpruebas"] = encrypt(sandbox, Epayco.privateKey)
+      seted["ip"] = local_ip
+      seted["enpruebas"] = encrypt(sandbox, Epayco.privateKey)
     else
-      @tags.each {
+      tags.each {
         |key, value|
         if lang_key(key) != "extras_epayco"
-          @seted[lang_key(key)] = encrypt(value, Epayco.privateKey)
+          seted[lang_key(key)] = encrypt(value, Epayco.privateKey)
         else
-          @seted[lang_key(key)] = {extra5:encrypt(value["extra5"], Epayco.privateKey)}
+          seted[lang_key(key)] = {extra5:encrypt(value["extra5"], Epayco.privateKey)}
         end  
       }
-      @seted["ip"] = encrypt(local_ip, Epayco.privateKey)
-      @seted["enpruebas"] = encrypt(sandbox, Epayco.privateKey)
+      seted["ip"] = encrypt(local_ip, Epayco.privateKey)
+      seted["enpruebas"] = encrypt(sandbox, Epayco.privateKey)
     end
 
 
 
     
-    @seted["public_key"] = Epayco.apiKey
-    @seted["i"] = Base64.encode64("0000000000000000")
-    @seted["lenguaje"] = "ruby"
-    @seted["p"] = ""
-    return @seted
+    seted["public_key"] = Epayco.apiKey
+    seted["i"] = Base64.encode64("0000000000000000")
+    seted["lenguaje"] = "ruby"
+    seted["p"] = ""
+    return seted
   end
 
   def self.encrypt(str, key)
@@ -248,7 +258,9 @@ module Epayco
       Base64.urlsafe_encode64(data)
     rescue OpenSSL::CipherError => e
       raise Error.new('108', Epayco.lang)  # Error al encriptar los datos
-    rescue ArgumentError => e
+    rescue ArgumentError, TypeError => e
+      # TypeError: valor nil / no-String (iv + str). Antes escapaba como
+      # "no implicit conversion of nil into String".
       raise Error.new('103', Epayco.lang)  # Error en parámetros de encriptación
     end
   end
@@ -267,9 +279,9 @@ module Epayco
   end
 
   def self.authent(apiKey, privateKey, apify, lang, subs)
-    @parmas = {}
-    @parmas["public_key"] = apiKey
-    @parmas["private_key"] = privateKey
+    parmas = {} # local: antes @parmas, compartido entre hilos
+    parmas["public_key"] = apiKey
+    parmas["private_key"] = privateKey
     
     headers = {
       # :params => @parmas,
@@ -283,7 +295,7 @@ module Epayco
       headers[:Authorization] = "Basic " + Base64.strict_encode64(apiKey + ":" + privateKey)
       url = @api_base_apify+'/login'
     end
-    payload = @parmas.to_json
+    payload = parmas.to_json
     options = {
       :headers => headers,
       :user => apiKey,

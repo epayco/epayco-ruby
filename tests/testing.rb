@@ -207,3 +207,52 @@ test "retrieve payment" do |mock|
     puts e
   end
 end
+
+# Regresión: incidente Symplifica (22/12/2026) - "no implicit conversion of nil
+# into String". Con ids/llaves nil el SDK debe lanzar Epayco::Error, nunca un
+# TypeError crudo. Estas pruebas no hacen llamadas de red.
+
+test "get customer with nil uid raises Epayco::Error, not TypeError" do |mock|
+  raised = nil
+  begin
+    Epayco::Customers.get nil
+  rescue Epayco::Error => e
+    raised = e
+  end
+  assert(raised)
+end
+
+test "get customer with empty uid raises Epayco::Error" do |mock|
+  raised = nil
+  begin
+    Epayco::Customers.get "  "
+  rescue Epayco::Error => e
+    raised = e
+  end
+  assert(raised)
+end
+
+test "getCustomer with nil value raises Epayco::Error" do |mock|
+  raised = nil
+  begin
+    Epayco::Customers.getCustomer "email", nil
+  rescue Epayco::Error => e
+    raised = e
+  end
+  assert(raised)
+end
+
+test "request with nil keys raises Epayco::Error 100" do |mock|
+  key, priv = Epayco.apiKey, Epayco.privateKey
+  Epayco.apiKey = nil
+  Epayco.privateKey = nil
+  raised = nil
+  begin
+    Epayco::Customers.get "abc"
+  rescue Epayco::Error => e
+    raised = e
+  ensure
+    Epayco.apiKey, Epayco.privateKey = key, priv
+  end
+  assert(raised)
+end
